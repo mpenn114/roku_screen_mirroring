@@ -17,6 +17,7 @@ import com.rokumirror.ecp.EcpClient
 import com.rokumirror.ecp.LaunchResult
 import com.rokumirror.ecp.PlaybackMonitor
 import com.rokumirror.ecp.PlaybackSample
+import com.rokumirror.ecp.PlayerCheck
 import com.rokumirror.ecp.Verdict
 import com.rokumirror.hls.DelayEstimator
 import com.rokumirror.hls.HlsConfig
@@ -111,10 +112,22 @@ class MirrorSession(
             ?: return finish("Not connected to the same Wi-Fi as the Roku", true)
 
         // Fail early with a useful message rather than letting the Roku show a cryptic error.
-        when (withContext(Dispatchers.IO) { ecp.isMediaPlayerInstalled(device.host, device.port) }) {
-            null -> return finish("Can't reach the Roku at ${device.host}. Is it on, and on this Wi-Fi?", true)
-            false -> return finish("Install \"Roku Media Player\" (free, Roku Channel Store) on the Roku, then try again.", true)
-            true -> Unit
+        when (val check = withContext(Dispatchers.IO) { ecp.checkMediaPlayer(device.host, device.port) }) {
+            PlayerCheck.Installed -> Unit
+            PlayerCheck.NotInstalled ->
+                return finish("Install \"Roku Media Player\" (free, Roku Channel Store) on the Roku, then try again.", true)
+            is PlayerCheck.Refused ->
+                return finish(
+                    "The Roku at ${device.host} answered HTTP ${check.code} and refused control. On the Roku: Settings, System, " +
+                        "Advanced system settings, Control by mobile apps, Network access: set Default or Permissive.",
+                    true,
+                )
+            is PlayerCheck.Unreachable ->
+                return finish(
+                    "Can't reach the Roku at ${device.host}:${device.port} (${check.detail}). Check its IP in Roku Settings > " +
+                        "Network > About, that it is awake, and that the phone is on the same Wi-Fi (not a guest network).",
+                    true,
+                )
         }
 
         wifiLock.acquire()

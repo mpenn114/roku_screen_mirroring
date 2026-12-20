@@ -123,6 +123,16 @@ class EcpClientTest {
     }
 
     @Test
+    fun checkMediaPlayerDistinguishesFailures() {
+        assertEquals(PlayerCheck.Installed, EcpClient(FakeTransport { _, _ -> HttpResult(200, "<apps><app id=\"2213\">x</app></apps>") }).checkMediaPlayer("h"))
+        assertEquals(PlayerCheck.NotInstalled, EcpClient(FakeTransport { _, _ -> HttpResult(200, "<apps/>") }).checkMediaPlayer("h"))
+        assertEquals(PlayerCheck.Refused(403), EcpClient(FakeTransport { _, _ -> HttpResult(403, "") }).checkMediaPlayer("h"))
+        val u = EcpClient(FakeTransport { _, _ -> throw java.net.SocketTimeoutException("connect timed out") }).checkMediaPlayer("h")
+        assertIs<PlayerCheck.Unreachable>(u)
+        assertTrue("SocketTimeoutException" in u.detail)
+    }
+
+    @Test
     fun realHttpTransportPostsAndReads() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var seenMethod = ""

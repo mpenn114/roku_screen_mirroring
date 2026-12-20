@@ -41,6 +41,15 @@ sealed interface LaunchResult {
     data class Failed(val message: String) : LaunchResult
 }
 
+sealed interface PlayerCheck {
+    data object Installed : PlayerCheck
+    data object NotInstalled : PlayerCheck
+    /** The Roku answered but with an error status (e.g. 403 when network access is Limited). */
+    data class Refused(val code: Int) : PlayerCheck
+    /** No answer at all: wrong IP, Roku asleep/off, different network, or blocked. */
+    data class Unreachable(val detail: String) : PlayerCheck
+}
+
 class EcpClient(
     private val transport: HttpTransport = UrlConnectionTransport(),
     private val timeoutMs: Int = 4000,
@@ -57,6 +66,17 @@ class EcpClient(
     /** True/false if the Roku answered, null if it could not be reached. */
     fun isMediaPlayerInstalled(host: String, port: Int = EcpUrls.DEFAULT_PORT): Boolean? =
         get(EcpUrls.apps(host, port))?.let { EcpUrls.MEDIA_PLAYER_APP_ID in EcpParsers.installedAppIds(it) }
+
+    fun checkMediaPlayer(host: String, port: Int = EcpUrls.DEFAULT_PORT): PlayerCheck = try {
+        val r = transport.request("GET", EcpUrls.apps(host, port), timeoutMs)
+        when {
+            r.code !in 200..299 -> PlayerCheck.Refused(r.code)
+            EcpUrls.MEDIA_PLAYER_APP_ID in EcpParsers.installedAppIds(r.body) -> PlayerCheck.Installed
+            else -> PlayerCheck.NotInstalled
+        }
+    } catch (e: java.io.IOException) {
+        PlayerCheck.Unreachable("${e.javaClass.simpleName}: ${e.message ?: "no details"}")
+    }
 
     fun activeApp(host: String, port: Int = EcpUrls.DEFAULT_PORT): ActiveApp? =
         get(EcpUrls.activeApp(host, port))?.let(EcpParsers::activeApp)
