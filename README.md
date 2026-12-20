@@ -41,7 +41,7 @@ Pick a Roku (auto-discovered via SSDP, or type its IP), tap **Start mirroring**,
 | `discovery` | SSDP M-SEARCH, response parser, discoverer, LAN-address/subnet choice | 11 |
 | `ecp` | ECP URL builder, XML readers, client, manual-IP parsing, playback monitor (stop/stall detection) | 21 |
 | `hls` | Annex-B/ADTS helpers, TS muxer, keyframe segmenter, playlist generator, segment store, HTTP server, delay model | 31 (incl. an ffmpeg decode check) |
-| `app` | UI, foreground service, capture/encoders, tile, throttle policy | 5 + UI tests |
+| `app` | UI, foreground service, capture/encoders, tile, throttle policy | 5 |
 
 The `hls` interop test makes ffmpeg encode real H.264/AAC, runs it through the segmenter, and has ffprobe/ffmpeg demux and decode every segment and the playlist (it skips itself if ffmpeg isn't installed).
 

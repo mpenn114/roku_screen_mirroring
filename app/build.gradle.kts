@@ -37,10 +37,6 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
-
     lint {
         // The only lint rule we intentionally break: LAN-only HTTP to the Roku needs cleartext.
         disable += "UnusedAttribute"
@@ -68,10 +64,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
 
     testImplementation(kotlin("test"))
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.test.ext:junit:1.2.1")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
 tasks.withType<Test>().configureEach { useJUnit() }
