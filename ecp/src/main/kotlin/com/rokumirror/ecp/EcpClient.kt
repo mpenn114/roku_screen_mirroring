@@ -1,0 +1,80 @@
+package com.rokumirror.ecp
+
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class HttpResult(val code: Int, val body: String)
+
+interface HttpTransport {
+    /** Performs a request; throws java.io.IOException on connection failure. */
+    fun request(method: String, url: String, timeoutMs: Int): HttpResult
+}
+
+class UrlConnectionTransport : HttpTransport {
+    override fun request(method: String, url: String, timeoutMs: Int): HttpResult {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.useCaches = false
+            if (method == "POST") {
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(0)
+                conn.outputStream.close()
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            return HttpResult(code, body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
+
+sealed interface LaunchResult {
+    data object Ok : LaunchResult
+    /** Roku "Control by mobile apps" is set to Limited/Disabled. */
+    data object Forbidden : LaunchResult
+    data object MediaPlayerNotInstalled : LaunchResult
+    data class Failed(val message: String) : LaunchResult
+}
+
+class EcpClient(
+    private val transport: HttpTransport = UrlConnectionTransport(),
+    private val timeoutMs: Int = 4000,
+) {
+    private fun get(url: String): String? = try {
+        transport.request("GET", url, timeoutMs).takeIf { it.code in 200..299 }?.body
+    } catch (e: java.io.IOException) {
+        null
+    }
+
+    fun deviceInfo(host: String, port: Int = EcpUrls.DEFAULT_PORT): DeviceInfo? =
+        get(EcpUrls.deviceInfo(host, port))?.let(EcpParsers::deviceInfo)
+
+    /** True/false if the Roku answered, null if it could not be reached. */
+    fun isMediaPlayerInstalled(host: String, port: Int = EcpUrls.DEFAULT_PORT): Boolean? =
+        get(EcpUrls.apps(host, port))?.let { EcpUrls.MEDIA_PLAYER_APP_ID in EcpParsers.installedAppIds(it) }
+
+    fun activeApp(host: String, port: Int = EcpUrls.DEFAULT_PORT): ActiveApp? =
+        get(EcpUrls.activeApp(host, port))?.let(EcpParsers::activeApp)
+
+    fun playerState(host: String, port: Int = EcpUrls.DEFAULT_PORT): PlayerState? =
+        get(EcpUrls.mediaPlayer(host, port))?.let(EcpParsers::playerState)
+
+    fun launchHls(host: String, playlistUrl: String, port: Int = EcpUrls.DEFAULT_PORT): LaunchResult {
+        val url = EcpUrls.launchMediaPlayer(host, playlistUrl, port = port)
+        return try {
+            val r = transport.request("POST", url, timeoutMs)
+            when (r.code) {
+                in 200..299 -> LaunchResult.Ok
+                403 -> LaunchResult.Forbidden
+                else -> LaunchResult.Failed("Roku answered HTTP ${r.code} to the launch request")
+            }
+        } catch (e: java.io.IOException) {
+            LaunchResult.Failed("Could not reach the Roku at $host:$port (${e.message ?: e.javaClass.simpleName})")
+        }
+    }
+}

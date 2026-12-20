@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Roku's External Control Protocol (port 8060) is plain HTTP on the LAN, addressed by IP, so
+     cleartext must be allowed. The app talks to nothing else. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>
