@@ -88,6 +88,11 @@ class MirrorSession(
     private var healthySinceMs = 0L
     private var wifiLostAtMs = 0L
     private var launchedAtMs = 0L
+    private val frameCount = java.util.concurrent.atomic.AtomicLong()
+    private val keyFrameCount = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var lastFrameAtMs = 0L
+    private var lastPokeMs = 0L
+    private var pokeToggle = false
     private var kicked = false
 
     fun start() {
@@ -166,8 +171,12 @@ class MirrorSession(
             appliedBps, settings.segmentSec,
             object : VideoEncoder.Listener {
                 override fun onCodecConfig(spsPps: ByteArray) = seg.onCodecConfig(spsPps)
-                override fun onFrame(data: ByteArray, ptsUs: Long, keyFrame: Boolean) =
+                override fun onFrame(data: ByteArray, ptsUs: Long, keyFrame: Boolean) {
+                    frameCount.incrementAndGet()
+                    if (keyFrame) keyFrameCount.incrementAndGet()
+                    lastFrameAtMs = nowMs()
                     seg.onVideo(data, videoClock.map(ptsUs, nowUs()), keyFrame)
+                }
                 override fun onError(error: Throwable) = finish("Video encoder failed: ${error.message}", true)
             },
         )
@@ -183,10 +192,19 @@ class MirrorSession(
         )
         audio?.start()
 
-        val readyDeadline = nowMs() + 20_000
+        lastFrameAtMs = nowMs()
+        val readyDeadline = nowMs() + 30_000
         while (!store.isReady()) {
-            if (nowMs() > readyDeadline) return finish("No video was produced. Screen capture may be blocked on this device.", true)
+            if (nowMs() > readyDeadline) {
+                return finish(
+                    "No video was produced (encoder frames: ${frameCount.get()}, keyframes: ${keyFrameCount.get()}, " +
+                        "segments: ${store.stats(nowMs()).segmentsProduced}). Try again with something moving on screen; " +
+                        "if it repeats, tell the developer these numbers.",
+                    true,
+                )
+            }
             if (seg.needsKeyFrame(nowUs() - originUs)) encoder.requestKeyFrame()
+            keepFramesFlowing(nowMs())
             delay(100)
         }
 
@@ -197,6 +215,7 @@ class MirrorSession(
         while (scope.isActive) {
             val now = nowMs()
             if (seg.needsKeyFrame(nowUs() - originUs)) encoder.requestKeyFrame()
+            keepFramesFlowing(now)
 
             if (!checkWifi(now)) return
             if (now - lastThrottleMs >= 5_000) { lastThrottleMs = now; if (!applyThrottle()) return }
@@ -341,6 +360,20 @@ class MirrorSession(
             video?.setBitrate(target)
         }
         return true
+    }
+
+    /**
+     * A VirtualDisplay only emits frames when the screen changes, and not every encoder honours
+     * "repeat previous frame". If nothing has come out for half a second, change the virtual display's
+     * density by one dpi (back and forth) to force a re-render, so a static screen still yields frames,
+     * keyframes and therefore segments.
+     */
+    private fun keepFramesFlowing(now: Long) {
+        if (now - lastFrameAtMs < 500 || now - lastPokeMs < 500) return
+        lastPokeMs = now
+        pokeToggle = !pokeToggle
+        val dpi = context.resources.displayMetrics.densityDpi + if (pokeToggle) 1 else 0
+        runCatching { virtualDisplay?.resize(settings.resolution.width, settings.resolution.height, dpi) }
     }
 
     private fun diagnosis(now: Long): String {
