@@ -92,6 +92,9 @@ class MirrorSession(
     private val keyFrameCount = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastFrameAtMs = 0L
     private var lastPokeMs = 0L
+    @Volatile private var lastVideoUs = 0L
+    private var lastSyncRequestMs = 0L
+    private var startedMs = 0L
     private var pokeToggle = false
     private var kicked = false
 
@@ -175,7 +178,9 @@ class MirrorSession(
                     frameCount.incrementAndGet()
                     if (keyFrame) keyFrameCount.incrementAndGet()
                     lastFrameAtMs = nowMs()
-                    seg.onVideo(data, videoClock.map(ptsUs, nowUs()), keyFrame)
+                    // Use arrival time on the monotonic clock rather than the codec PTS: repeated/forced frames can
+                    // carry stalled or odd PTS, which would stop segments from ever reaching their duration.
+                    seg.onVideo(data, (nowUs() - originUs).coerceAtLeast(lastVideoUs + 1).also { lastVideoUs = it }, keyFrame)
                 }
                 override fun onError(error: Throwable) = finish("Video encoder failed: ${error.message}", true)
             },
@@ -193,6 +198,7 @@ class MirrorSession(
         audio?.start()
 
         lastFrameAtMs = nowMs()
+        startedMs = nowMs()
         val readyDeadline = nowMs() + 30_000
         while (!store.isReady()) {
             if (nowMs() > readyDeadline) {
@@ -203,7 +209,7 @@ class MirrorSession(
                     true,
                 )
             }
-            if (seg.needsKeyFrame(nowUs() - originUs)) encoder.requestKeyFrame()
+            requestSyncIfNeeded(seg, encoder, nowMs())
             keepFramesFlowing(nowMs())
             delay(100)
         }
@@ -214,7 +220,7 @@ class MirrorSession(
         var lastThrottleMs = 0L
         while (scope.isActive) {
             val now = nowMs()
-            if (seg.needsKeyFrame(nowUs() - originUs)) encoder.requestKeyFrame()
+            requestSyncIfNeeded(seg, encoder, now)
             keepFramesFlowing(now)
 
             if (!checkWifi(now)) return
@@ -368,6 +374,15 @@ class MirrorSession(
      * density by one dpi (back and forth) to force a re-render, so a static screen still yields frames,
      * keyframes and therefore segments.
      */
+    /** Ask for a keyframe when the current segment has overrun, or when none has arrived yet. */
+    private fun requestSyncIfNeeded(seg: HlsSegmenter, encoder: VideoEncoder, now: Long) {
+        val overdue = seg.needsKeyFrame(nowUs() - originUs) || (keyFrameCount.get() == 0L && now - startedMs > 1_500)
+        if (overdue && now - lastSyncRequestMs >= 500) {
+            lastSyncRequestMs = now
+            encoder.requestKeyFrame()
+        }
+    }
+
     private fun keepFramesFlowing(now: Long) {
         if (now - lastFrameAtMs < 500 || now - lastPokeMs < 500) return
         lastPokeMs = now
