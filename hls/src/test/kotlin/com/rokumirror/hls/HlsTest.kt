@@ -329,6 +329,8 @@ class HlsHttpServerTest {
         assertEquals(403, get("$base/tok3n/live.m3u8").first)
         assertEquals(403, get("$base/tok3n/seg_0.ts").first)
         assertEquals(0L, store.stats(0).segmentFetches, "refused requests must not count as Roku activity")
+        assertEquals(2L, store.stats(0).refusedRequests)
+        assertEquals("127.0.0.1", store.stats(0).lastRefusedIp)
     }
 
     @Test

@@ -16,6 +16,8 @@ data class MirrorStatus(
     val delaySec: Double? = null,
     val audio: Boolean = false,
     val isError: Boolean = false,
+    /** What the Roku has actually requested from us: the first thing to read when nothing shows on the TV. */
+    val diag: String? = null,
 ) {
     val running: Boolean get() = phase != Phase.IDLE
 }

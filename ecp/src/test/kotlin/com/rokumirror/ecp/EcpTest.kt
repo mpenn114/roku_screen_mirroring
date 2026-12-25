@@ -30,6 +30,14 @@ class EcpUrlsTest {
     }
 
     @Test
+    fun buildsInputUrl() {
+        assertEquals(
+            "http://192.168.1.42:8060/input/15985?t=v&u=http%3A%2F%2F192.168.1.20%3A80%2Ft%2Flive.m3u8&k=(null)&videoName=Phone&videoFormat=hls",
+            EcpUrls.inputMediaPlayer("192.168.1.42", "http://192.168.1.20:80/t/live.m3u8"),
+        )
+    }
+
+    @Test
     fun queryUrls() {
         assertEquals("http://1.2.3.4:8060/query/device-info", EcpUrls.deviceInfo("1.2.3.4"))
         assertEquals("http://1.2.3.4:9000/query/media-player", EcpUrls.mediaPlayer("1.2.3.4", 9000))

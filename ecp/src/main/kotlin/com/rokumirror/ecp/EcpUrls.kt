@@ -27,6 +27,20 @@ object EcpUrls {
     ): String = "${base(host, port)}/launch/$MEDIA_PLAYER_APP_ID" +
         "?url=${encode(playlistUrl)}&videoName=${encode(videoName)}&videoFormat=${encode(videoFormat)}"
 
+    /**
+     * The older "play this URL in Media Player" form many Roku casting tools use:
+     * POST /input/15985?t=v&u=<url>&k=(null)&videoName=...&videoFormat=...
+     * Sent after the app is open, in case /launch ignored the url parameters.
+     */
+    fun inputMediaPlayer(
+        host: String,
+        playlistUrl: String,
+        videoName: String = "Phone",
+        videoFormat: String = "hls",
+        port: Int = DEFAULT_PORT,
+    ): String = "${base(host, port)}/input/15985" +
+        "?t=v&u=${encode(playlistUrl)}&k=(null)&videoName=${encode(videoName)}&videoFormat=${encode(videoFormat)}"
+
     fun deviceInfo(host: String, port: Int = DEFAULT_PORT) = "${base(host, port)}/query/device-info"
     fun apps(host: String, port: Int = DEFAULT_PORT) = "${base(host, port)}/query/apps"
     fun activeApp(host: String, port: Int = DEFAULT_PORT) = "${base(host, port)}/query/active-app"

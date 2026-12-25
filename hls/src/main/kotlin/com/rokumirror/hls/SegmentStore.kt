@@ -37,6 +37,8 @@ data class StoreStats(
     val bytesServed: Long,
     val recentBitrateKbps: Int,
     val msSinceLastFetch: Long?,
+    val refusedRequests: Long = 0,
+    val lastRefusedIp: String? = null,
 )
 
 /**
@@ -56,6 +58,8 @@ class SegmentStore(
     private var playlistFetches = 0L
     private var bytesServed = 0L
     private var lastFetchAtMs: Long? = null
+    private var refused = 0L
+    private var lastRefusedIp: String? = null
 
     @Synchronized
     fun add(durationSec: Double, data: ByteArray, nowMs: Long): HlsSegment {
@@ -90,6 +94,12 @@ class SegmentStore(
     }
 
     @Synchronized
+    fun noteRefused(ip: String) {
+        refused++
+        lastRefusedIp = ip
+    }
+
+    @Synchronized
     fun stats(nowMs: Long): StoreStats {
         val dur = segments.sumOf { it.durationSec }
         val bits = segments.sumOf { it.data.size.toLong() } * 8
@@ -100,6 +110,8 @@ class SegmentStore(
             bytesServed = bytesServed,
             recentBitrateKbps = if (dur > 0) (bits / dur / 1000).toInt() else 0,
             msSinceLastFetch = lastFetchAtMs?.let { nowMs - it },
+            refusedRequests = refused,
+            lastRefusedIp = lastRefusedIp,
         )
     }
 }

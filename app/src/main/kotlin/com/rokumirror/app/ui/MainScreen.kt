@@ -109,6 +109,7 @@ private fun StatusCard(status: MirrorStatus, settings: MirrorSettings, wifiConne
                         ?: "Estimated delay: n/a until connected",
                 )
                 Text(if (status.audio) "Audio: on" else "Audio: off (video only)")
+                status.diag?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
     }

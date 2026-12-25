@@ -87,6 +87,8 @@ class MirrorSession(
     private var restarts = 0
     private var healthySinceMs = 0L
     private var wifiLostAtMs = 0L
+    private var launchedAtMs = 0L
+    private var kicked = false
 
     fun start() {
         scope.launch {
@@ -242,6 +244,8 @@ class MirrorSession(
         when (val r = withContext(Dispatchers.IO) { ecp.launchHls(device.host, url, device.port) }) {
             LaunchResult.Ok -> {
                 playbackMonitor.onLaunch(now)
+                launchedAtMs = now
+                kicked = false
                 needsLaunch = false
                 launchFailures = 0
                 phase = Phase.LAUNCHING
@@ -281,7 +285,20 @@ class MirrorSession(
             msSinceLastFetch = store.stats(now).msSinceLastFetch,
         )
         when (playbackMonitor.evaluate(sample)) {
-            Verdict.STARTING -> { phase = Phase.LAUNCHING; message = "Waiting for ${device.displayName} to start playing…" }
+            Verdict.STARTING -> {
+                phase = Phase.LAUNCHING
+                message = "Waiting for ${device.displayName} to start playing…"
+                // Media Player is open but has not asked for the playlist: /launch may have ignored the url,
+                // so tell the open player to play it using the other ECP form (once per launch).
+                if (!kicked && now - launchedAtMs > 6_000 && store.stats(now).playlistFetches == 0L) {
+                    kicked = true
+                    val srv = server
+                    if (srv != null) {
+                        val url = "http://$lanIp:${srv.listeningPort}${srv.playlistPath()}"
+                        withContext(Dispatchers.IO) { ecp.playViaInput(device.host, url, device.port) }
+                    }
+                }
+            }
             Verdict.HEALTHY -> {
                 if (phase != Phase.MIRRORING) healthySinceMs = now
                 phase = Phase.MIRRORING
@@ -294,7 +311,7 @@ class MirrorSession(
             }
             Verdict.STALLED -> {
                 if (restarts >= MAX_RESTARTS) {
-                    finish("The Roku keeps stalling. Try 2-second segments or a lower bitrate.", true)
+                    finish("The Roku keeps stalling (it requested ${store.stats(now).playlistFetches} playlists and ${store.stats(now).segmentFetches} segments). ${diagnosis(now)}", true)
                     return false
                 }
                 restarts++
@@ -326,6 +343,18 @@ class MirrorSession(
         return true
     }
 
+    private fun diagnosis(now: Long): String {
+        val s = store.stats(now)
+        return when {
+            s.refusedRequests > 0 && s.playlistFetches == 0L ->
+                "Requests arrived from ${s.lastRefusedIp} but only ${device.host} is allowed, so the IP you picked is not the one the Roku uses."
+            s.playlistFetches == 0L ->
+                "The Roku never asked the phone for the video: it ignored the play command or cannot reach the phone (router client isolation?)."
+            s.segmentFetches == 0L -> "The Roku read the playlist but fetched no video segments."
+            else -> "The Roku fetched video but stopped. Try 2-second segments or a lower bitrate."
+        }
+    }
+
     private fun publish() {
         val stats = store.stats(nowMs())
         val connected = phase == Phase.MIRRORING
@@ -338,6 +367,11 @@ class MirrorSession(
                 bitrateKbps = stats.recentBitrateKbps,
                 delaySec = if (connected) DelayEstimator.estimateSeconds(settings.segmentSec.toDouble()) else null,
                 audio = audio != null,
+                diag = if (stats.refusedRequests > 0 && stats.playlistFetches == 0L) {
+                    "Blocked ${stats.refusedRequests} request(s) from ${stats.lastRefusedIp} (expected ${device.host})"
+                } else {
+                    "Roku requests: ${stats.playlistFetches} playlist, ${stats.segmentFetches} video segments"
+                },
             ),
         )
     }

@@ -22,7 +22,10 @@ class HlsHttpServer(
 
     override fun serve(session: IHTTPSession): Response {
         val ip = session.remoteIpAddress ?: ""
-        if (!isClientAllowed(ip)) return plain(Response.Status.FORBIDDEN, "forbidden")
+        if (!isClientAllowed(ip)) {
+            store.noteRefused(ip)
+            return plain(Response.Status.FORBIDDEN, "forbidden")
+        }
         if (session.method != Method.GET && session.method != Method.HEAD) {
             return plain(Response.Status.METHOD_NOT_ALLOWED, "method not allowed")
         }
